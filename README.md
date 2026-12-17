@@ -92,12 +92,12 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 |---|---|
 | [0](docs/00-ssd-check.md) | Check and wipe the old SSDs |
 | [1](docs/01-os-install.md) | Ubuntu Server, USB SSD boot |
-| [2](docs/02-ssh-basics.md) | SSH keys, firewall, fixed IPs |
-| [3](docs/03-github-repo.md) | This repo, secrets handling |
-| [4](docs/04-postgresql.md) | PostgreSQL, schema, backups |
-| [5](docs/05-docker.md) | Docker and Compose |
-| [6](docs/06-app-nginx.md) | Python API behind Nginx |
-| [7](docs/07-ansible.md) | Ansible roles and Vault |
+| [2](docs/02-ssh-security.md) | SSH keys, firewall, fixed IPs |
+| [3](docs/03-github-portfolio.md) | This repo, secrets handling |
+| [4](docs/04-postgresql-database.md) | PostgreSQL, schema, backups |
+| [5](docs/05-docker-pi-app.md) | Docker and Compose |
+| [6](docs/06-python-app.md) | Python API behind Nginx |
+| [7](docs/07-ansible-work.md) | Ansible roles and Vault |
 | 8 | Monitoring with Prometheus and Grafana *(next)* |
 
 ## Problems I hit and solved
