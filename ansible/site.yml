@@ -1,0 +1,11 @@
+- hosts: pis          # both Pis
+  become: true
+  roles: [common]
+
+- hosts: db           # pi-db only
+  become: true
+  roles: [postgres]
+
+- hosts: app          # pi-app only
+  become: true
+  roles: [docker, nginx]

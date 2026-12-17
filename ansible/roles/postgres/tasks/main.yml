@@ -1,0 +1,41 @@
+- name: Install PostgreSQL
+  ansible.builtin.apt:
+    name: postgresql
+    state: present
+
+- name: Listen on the network, not just localhost
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/16/main/postgresql.conf
+    regexp: '^#?listen_addresses'
+    line: "listen_addresses = '*'"
+  notify: Restart PostgreSQL
+
+# TODO: restrict mdumke to the laptop IP (/32)
+- name: Allow database logins from the LAN
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/16/main/pg_hba.conf
+    line: "{{ item }}"
+  loop:
+    - "host appdb appuser 192.168.68.0/24 scram-sha-256"
+    - "host all mdumke 192.168.68.0/24 scram-sha-256"
+  notify: Restart PostgreSQL
+
+- name: Allow PostgreSQL through ufw from the LAN
+  community.general.ufw:
+    rule: allow
+    port: "5432"
+    proto: tcp
+    from_ip: 192.168.68.0/24
+
+- name: Install the backup script from the repo
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/pg-backup.sh"
+    dest: /usr/local/bin/pg-backup.sh
+    mode: "0750"
+
+- name: Nightly backup at 2 AM
+  ansible.builtin.cron:
+    name: pg-backup
+    hour: "2"
+    minute: "0"
+    job: /usr/local/bin/pg-backup.sh

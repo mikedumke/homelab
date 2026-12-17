@@ -1,0 +1,15 @@
+- name: Update apt cache and upgrade
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+- name: Install basics
+  ansible.builtin.apt:
+    name: [htop, ufw, git]
+    state: present
+- name: Allow SSH through the firewall
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+- name: Enable the firewall
+  community.general.ufw:
+    state: enabled
