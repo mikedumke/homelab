@@ -60,7 +60,7 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 - **Database:** PostgreSQL 16, least-privilege app role, nightly `pg_dump` backups copied off-host
 - **App:** Python 3, FastAPI, psycopg, Docker + Compose, Nginx reverse proxy
 - **Monitoring:** Prometheus, Grafana (dashboards + alerts), node exporter, postgres exporter with a read-only `pg_monitor` role
-- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`), Vault for secrets, tested against VMs before the Pis
+- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `app`), Vault for secrets, tested against VMs before the Pis
 
 ## What it does
 
@@ -126,6 +126,7 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 - **Postgres exporter reported `pg_up 0`.** The package's config file ends with an empty `DATA_SOURCE_NAME=''` line that overrode mine. The Ansible role now writes the whole file.
 - **apt couldn't install `acl` because of a version mismatch.** pi-db's apt sources were missing `noble-updates`, so it had been missing bug-fix updates all along. I fixed the sources and upgraded.
 - **Ansible `become_user: postgres` failed with an odd `chmod` error.** It needs the `acl` package, which is now part of the common role.
+- **Hand-set permissions had drifted.** When the new `app` role ran, it showed that `.env` (database password and Steam key) was readable by every account on the Pi (`0664`), and that the backup folder was world-readable (`0755`). The role now enforces `0600` and `0750` on every run, so a manual change can't quietly loosen them again.
 - **Two roles were empty.** Running the roles against the live servers showed that `docker` and `nginx` had never been filled in. Both are written now.
 
 ## Next steps

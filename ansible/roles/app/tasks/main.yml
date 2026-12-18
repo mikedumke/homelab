@@ -1,0 +1,67 @@
+- name: Get the latest code from GitHub
+  ansible.builtin.git:
+    repo: "{{ app_repo_url }}"
+    dest: "{{ app_dir }}"
+    version: main
+  become_user: mike
+  register: repo
+
+- name: Write the app's .env from Vault
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/docker/app/.env"
+    owner: mike
+    mode: "0600"
+
+- name: Build and start the API container
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}/docker/app"
+    build: "{{ 'always' if repo.changed else 'policy' }}"
+    state: present
+  when: not ansible_check_mode
+
+- name: Nightly Steam collector at 3:30 AM
+  ansible.builtin.cron:
+    name: steam-collector
+    user: mike
+    minute: "30"
+    hour: "3"
+    job: "cd {{ app_dir }}/docker/app && docker compose run --rm api python collector.py >> /home/mike/steam-collector.log 2>&1"
+
+# --- Off-box copy of the database backups (Phase 4) ---
+
+- name: Make pi-app's backup key (kept if it already exists)
+  community.crypto.openssh_keypair:
+    path: /home/mike/.ssh/id_backup
+    type: ed25519
+    comment: pi-app backups
+    owner: mike
+
+- name: Read the public key
+  ansible.builtin.slurp:
+    src: /home/mike/.ssh/id_backup.pub
+  register: backup_pubkey
+
+- name: Let that key log in to pi-db
+  ansible.posix.authorized_key:
+    user: mike
+    key: "{{ backup_pubkey.content | b64decode }}"
+  delegate_to: "{{ groups['db'][0] }}"
+
+- name: Folder for the copies
+  ansible.builtin.file:
+    path: /home/mike/db-backups
+    state: directory
+    owner: mike
+    mode: "0750"
+
+- name: Pull the backups from pi-db at 4 AM, keep 30 days
+  ansible.builtin.cron:
+    name: pull-db-backups
+    user: mike
+    minute: "0"
+    hour: "4"
+    job: >-
+      rsync -a -e "ssh -i $HOME/.ssh/id_backup -o StrictHostKeyChecking=accept-new"
+      mike@{{ db_ip }}:/var/backups/postgres/ $HOME/db-backups/
+      && find $HOME/db-backups -name '*.dump' -mtime +30 -delete

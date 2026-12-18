@@ -1,3 +1,19 @@
+- name: Make sure Ubuntu's standard package sources are set (incl. -updates)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/ubuntu.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://ports.ubuntu.com/ubuntu-ports/
+      Suites: {{ ansible_facts['distribution_release'] }} {{ ansible_facts['distribution_release'] }}-updates {{ ansible_facts['distribution_release'] }}-backports
+      Components: main restricted universe multiverse
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+      Types: deb
+      URIs: http://ports.ubuntu.com/ubuntu-ports/
+      Suites: {{ ansible_facts['distribution_release'] }}-security
+      Components: main restricted universe multiverse
+      Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 - name: Update apt cache and upgrade
   ansible.builtin.apt:
     update_cache: true

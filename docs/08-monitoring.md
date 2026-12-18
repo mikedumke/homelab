@@ -136,5 +136,39 @@ New roles, so a rebuild brings monitoring back:
 - The `needrestart` list after an upgrade (my SSH sessions using old libraries) doesn't need a reboot. Only `/var/run/reboot-required` means one is needed.
 - The second playbook run should show `changed=0`. That's the proof the roles match the real servers.
 
+## The whole stack in Ansible (`app` role and cleanup)
+
+### Why
+After the monitoring roles, Ansible could rebuild everything except the Steam app itself: the API container, its `.env`, the 3:30 collector cron and the 4:00 backup pull. Docker's `restart: unless-stopped` already restarts containers after a reboot. Ansible matters for a **rebuild**.
+
+### What I did
+1. **Removed the hand-made cron lines on pi-app first** (`crontab -e`, as mike): the collector and rsync lines. Otherwise the role's copies would run each job twice.
+2. **Steam secrets into Vault:** `ansible-vault create group_vars/app/vault.yml` with `vault_steam_api_key` and `vault_steam_id`.
+3. **Plain settings** in `group_vars/app/vars.yml`: `app_repo_url`, `app_dir: /home/mike/homelab`, `db_ip: 192.168.68.86`.
+4. **`.env` template** (`roles/app/templates/env.j2`). Ansible fills in the `{{ }}` blanks. The DB password is reused from pi-db's vault with `hostvars[groups['db'][0]].vault_appuser_password`, so there's no second copy of it.
+5. **`roles/app/tasks/main.yml`:**
+   - `git` pulls the repo as mike (`become_user: mike`, which is why `acl` is needed on both Pis), with `register: repo`
+   - `template` writes `.env` (owner mike, `0600`)
+   - `docker_compose_v2` with `build: "{{ 'always' if repo.changed else 'policy' }}"`, so it only rebuilds when there's new code, and `when: not ansible_check_mode`
+   - `cron` named `steam-collector` (3:30) and `pull-db-backups` (4:00). Ansible tags them `#Ansible: <name>`, so re-runs update instead of duplicating.
+   - Backup key: `community.crypto.openssh_keypair` (kept if it exists), `slurp` reads the public key, and `ansible.posix.authorized_key` with `delegate_to: pi-db` authorizes it
+   - rsync uses `-o StrictHostKeyChecking=accept-new`, so a fresh pi-app doesn't hang at the host-key question
+6. **`site.yml`:** the app play is now `roles: [docker, nginx, monitoring, app]`.
+7. **Common role:** a new first task writes the standard `ubuntu.sources` (ports.ubuntu.com with `-updates`, `-backports` and `-security`), so a reflashed Pi can't miss `noble-updates` again.
+
+### My questions and the answers
+| Question | Answer |
+|---|---|
+| When do I empty the current `.env`? | Never on pi-app. The container needs it, and the template overwrites it with the same values from Vault. If I emptied it and the run stopped halfway, the app would lose its DB login. From now on, change secrets with `ansible-vault edit` and re-run, not by editing the file. On the laptop, the copy is optional (it's git-ignored). |
+| Does the order in `site.yml` matter? | Yes. Plays run top to bottom and roles left to right. `app` must come after `docker` (it runs `docker compose`) and relies on `git` and `acl` from `common` (the play above). Order between `app`, `nginx` and `monitoring` doesn't matter. Rule: things that install software go before things that use it. It only shows up on a rebuild. |
+| Should all my vaults have the same password? | Yes. A run unlocks every vault file with the one password from `~/.ansible_vault_pass`. A different one gives `Decryption failed`. Check each file with `ansible-vault view <file>`, and fix one with `ansible-vault rekey <file>`. (Vault IDs allow separate passwords, but that's for teams.) |
+| `--diff` changed permissions I set by hand. Is that OK? | Yes, it's an improvement. `.env` went from `0664` to `0600` (it was readable by every account on the Pi), and `db-backups/` from `0755` to `0750`. Everything that uses them runs as mike or root. This is Ansible fixing **drift**. |
+| Deprecation warning: `INJECT_FACTS_AS_VARS` | `ansible_distribution_release` (old style) stops working in ansible-core 2.24. I changed it to `ansible_facts['distribution_release']` in the docker role. `ansible_check_mode` and `ansible_become_password` are fine, because they're built-in variables, not facts. I left the warnings on, since they flag problems before an upgrade. |
+| Did Ansible cover the missing `noble-updates`? | Not until now. I added the `ubuntu.sources` task to the common role, checked with `--check --diff --limit pis` (pi-db should show little or no change, since I had fixed it by hand). |
+
+### Result
+- Every role in `site.yml` (`common`, `postgres`, `postgres_exporter`, `node_exporter`, `docker`, `nginx`, `monitoring`, `app`) describes what's actually running. A second run should report `changed=0`.
+- A wiped Pi can be rebuilt with `ansible-playbook site.yml` plus the vault password. What's still manual: flashing the OS, SSH keys and the DHCP reservations in the router, and Grafana dashboards (in the `grafana-data` volume; provisioning is a stretch goal).
+
 ## Screenshots
 Saved in `docs/images/` and linked from the README with relative paths (`![...](docs/images/...)`). Before committing, check them for anything private, since the repo is public.
