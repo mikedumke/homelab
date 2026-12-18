@@ -1,6 +1,6 @@
 # Homelab: Raspberry Pi server cluster
 
-A two-node home server lab built on Raspberry Pi 5s booting from recycled SATA SSDs. It runs a real project, a **Steam playtime tracker**. Each night it pulls my game stats from the Steam Web API, stores them in PostgreSQL, and serves them through a containerized Python API behind Nginx. Everything is configured with Ansible.
+A two-node home server lab built on Raspberry Pi 5s booting from recycled SATA SSDs. It runs a real project, a **Steam playtime tracker**. Each night it pulls my game stats from the Steam Web API, stores them in PostgreSQL, and serves them through a containerized Python API behind Nginx. Prometheus and Grafana watch both Pis, and everything is configured with Ansible.
 
 I built it to get hands-on with Linux server administration, databases, containers and infrastructure as code. Every step is documented in [`docs/`](docs/).
 
@@ -14,10 +14,13 @@ flowchart LR
         subgraph app["pi-app"]
             Nginx["Nginx :80"] --> API["FastAPI container<br/>127.0.0.1:8000"]
             Collector["collector.py<br/>(nightly cron)"]
+            Prom["Prometheus"] --> Graf["Grafana<br/>/grafana/"]
+            Nginx --> Graf
         end
         subgraph db["pi-db"]
             PG[("PostgreSQL 16<br/>appdb")]
             Backup["pg-backup.sh<br/>(nightly cron)"]
+            Exp["node + postgres<br/>exporters"]
         end
     end
     Laptop -- SSH / Ansible --> app
@@ -26,7 +29,18 @@ flowchart LR
     Collector -- writes --> PG
     API -- reads --> PG
     Backup -. rsync copy .-> app
+    Prom -- scrapes --> Exp
 ```
+
+## Dashboards
+
+Grafana dashboards fed by Prometheus. Node exporter metrics come from both Pis, and PostgreSQL metrics from pi-db.
+
+![Node Exporter Full dashboard](docs/images/grafana_node_exporter_full.png)
+
+![PostgreSQL Database dashboard](docs/images/grafana_postgresql_database.png)
+
+Alert rules fire when an SSD passes 80% full or a Pi passes 75 °C.
 
 ## Hardware
 
@@ -35,7 +49,7 @@ flowchart LR
 | Board | Raspberry Pi 5, 8 GB | Raspberry Pi 5, 8 GB |
 | Storage | Samsung 1 TB SATA SSD over USB 3 | Crucial MX100 256 GB SATA SSD over USB 3 |
 | Power | Official 27 W USB-C | Official 27 W USB-C |
-| Role | Database, backups | App, reverse proxy, backup copies |
+| Role | Database, backups, exporters | App, reverse proxy, monitoring, backup copies |
 
 Both SSDs came from an old desktop. I checked them with SMART before reusing them ([Phase 0](docs/00-ssd-check.md)).
 
@@ -45,7 +59,8 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 - **Security:** SSH keys only, ufw firewall limited to the LAN, secrets kept out of Git (`.env`, Ansible Vault)
 - **Database:** PostgreSQL 16, least-privilege app role, nightly `pg_dump` backups copied off-host
 - **App:** Python 3, FastAPI, psycopg, Docker + Compose, Nginx reverse proxy
-- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`), Vault for secrets, tested against VMs before the Pis
+- **Monitoring:** Prometheus, Grafana (dashboards + alerts), node exporter, postgres exporter with a read-only `pg_monitor` role
+- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`), Vault for secrets, tested against VMs before the Pis
 
 ## What it does
 
@@ -55,6 +70,7 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 | `/played?days=7` | What I played in the last N days |
 | `/games/<app_id>/daily` | One game, minutes per day |
 | `/docs` | Interactive API docs (FastAPI) |
+| `/grafana/` | Monitoring dashboards (home network only) |
 
 **Nightly schedule:**
 
@@ -71,9 +87,9 @@ Steam only reports total minutes per game. The schema stores one snapshot per ga
 ```
 ansible/   inventory, site.yml, roles/, group_vars/ (secrets encrypted with Vault)
 app/       FastAPI app, Steam collector, Dockerfile
-docker/    Compose stacks
+docker/    Compose stacks (whoami, app, monitoring)
 scripts/   backup script
-docs/      step-by-step notes for each phase
+docs/      step-by-step notes for each phase, images/ for screenshots
 ```
 
 ## Rebuild from scratch
@@ -98,7 +114,7 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 | [5](docs/05-docker-pi-app.md) | Docker and Compose |
 | [6](docs/06-python-app.md) | Python API behind Nginx |
 | [7](docs/07-ansible-work.md) | Ansible roles and Vault |
-| 8 | Monitoring with Prometheus and Grafana *(next)* |
+| [8](docs/08-monitoring.md) | Monitoring with Prometheus and Grafana, alerts |
 
 ## Problems I hit and solved
 
@@ -106,12 +122,17 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 - **Laptop froze when the SSD was plugged in.** The USB-SATA adapter misbehaved behind a docking station, and worked when plugged in directly.
 - **fail2ban crashing at startup.** A packaging bug with newer Python. I removed it, since SSH is key-only and limited to the LAN.
 - **API returned 500 "permission denied".** The tables were owned by `postgres`. Fixed with explicit `GRANT`s, which is least privilege in practice.
-- **Docker ports bypass ufw.** The app binds to `127.0.0.1` only, and Nginx is the single entry point.
+- **Docker ports bypass ufw.** The app and Grafana bind to `127.0.0.1` only, and Nginx is the single entry point.
+- **Postgres exporter reported `pg_up 0`.** The package's config file ends with an empty `DATA_SOURCE_NAME=''` line that overrode mine. The Ansible role now writes the whole file.
+- **apt couldn't install `acl` because of a version mismatch.** pi-db's apt sources were missing `noble-updates`, so it had been missing bug-fix updates all along. I fixed the sources and upgraded.
+- **Ansible `become_user: postgres` failed with an odd `chmod` error.** It needs the `acl` package, which is now part of the common role.
+- **Two roles were empty.** Running the roles against the live servers showed that `docker` and `nginx` had never been filled in. Both are written now.
 
 ## Next steps
 
-- [ ] Phase 8: Prometheus + Grafana with node and PostgreSQL exporters
+- [x] Phase 8: Prometheus + Grafana with node and PostgreSQL exporters, alerts
 - [ ] Restrict the admin database role to a single IP
 - [ ] Automate the database, roles and grants with `community.postgresql`
 - [ ] HTTPS on Nginx
 - [ ] A small dashboard for the Steam data
+- [ ] Grafana provisioning, so data sources and dashboards live in Git

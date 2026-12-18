@@ -1,0 +1,37 @@
+- name: Install Nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+- name: Put the site file in place
+  ansible.builtin.copy:
+    src: api
+    dest: /etc/nginx/sites-available/api
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Turn the site on (the ln -s step)
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/api
+    dest: /etc/nginx/sites-enabled/api
+    state: link
+  notify: Reload nginx
+
+- name: Turn off the default welcome page
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+- name: Allow web traffic from the home network
+  community.general.ufw:
+    rule: allow
+    from_ip: 192.168.68.0/24
+    port: "80"
+    proto: tcp
+
+- name: Make sure Nginx is running and starts on boot
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

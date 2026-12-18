@@ -1,0 +1,11 @@
+- name: Copy the monitoring stack to pi-app
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../docker/monitoring/"
+    dest: /opt/monitoring/
+    mode: "0644"
+
+- name: Start Prometheus and Grafana
+  community.docker.docker_compose_v2:
+    project_src: /opt/monitoring
+    state: present
+  when: not ansible_check_mode   # /opt/monitoring doesn't exist yet during a --check run

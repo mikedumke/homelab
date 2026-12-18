@@ -1,11 +1,11 @@
 - hosts: pis          # both Pis
   become: true
-  roles: [common]
+  roles: [common, node_exporter]
 
 - hosts: db           # pi-db only
   become: true
-  roles: [postgres]
+  roles: [postgres, postgres_exporter]
 
 - hosts: app          # pi-app only
   become: true
-  roles: [docker, nginx]
+  roles: [docker, nginx, monitoring]

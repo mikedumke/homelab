@@ -1,0 +1,32 @@
+- name: Install postgres exporter
+  ansible.builtin.apt:
+    name: prometheus-postgres-exporter
+    state: present
+
+- name: Check whether the prometheus role exists
+  ansible.builtin.command: psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='prometheus'"
+  become_user: postgres
+  register: prom_role
+  changed_when: false
+
+- name: Create the read-only monitoring role
+  ansible.builtin.command: psql -c "CREATE ROLE prometheus LOGIN; GRANT pg_monitor TO prometheus;"
+  become_user: postgres
+  when: prom_role.stdout != "1"
+
+- name: Write the exporter settings (replaces the file, so no stray empty DSN line)
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-postgres-exporter
+    content: |
+      DATA_SOURCE_NAME='user=prometheus host=/run/postgresql dbname=postgres'
+      ARGS=""
+    owner: root
+    mode: "0600"
+  notify: Restart postgres exporter
+
+- name: Let only pi-app read database metrics
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ prometheus_server_ip }}"
+    port: "9187"
+    proto: tcp

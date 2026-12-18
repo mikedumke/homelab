@@ -1,0 +1,17 @@
+- name: Install node exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+
+- name: Make sure it is running and starts on boot
+  ansible.builtin.service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+
+- name: Let only pi-app read node metrics
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ prometheus_server_ip }}"
+    port: "9100"
+    proto: tcp

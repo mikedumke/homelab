@@ -4,7 +4,7 @@
     upgrade: dist
 - name: Install basics
   ansible.builtin.apt:
-    name: [htop, ufw, git]
+    name: [htop, ufw, git, acl]
     state: present
 - name: Allow SSH through the firewall
   community.general.ufw:
