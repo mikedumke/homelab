@@ -1,0 +1,22 @@
+- name: Write the app's .env from Vault
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/apps/steam-tracker/.env"
+    owner: mike
+    mode: "0600"
+
+- name: Build and start the API container
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}/apps/steam-tracker"
+    build: "{{ 'always' if repo.changed else 'policy' }}"
+    state: present
+  when: not ansible_check_mode
+
+- name: Nightly Steam collector at 3:30 AM
+  ansible.builtin.cron:
+    name: steam-collector
+    user: mike
+    minute: "30"
+    hour: "3"
+    job: "cd {{ app_dir }}/apps/steam-tracker && docker compose run --rm api python collector.py >> /home/mike/steam-collector.log 2>&1"
+

@@ -3,3 +3,5 @@
 *.pem
 secrets*
 .venv/
+__pycache__/
+*.pyc

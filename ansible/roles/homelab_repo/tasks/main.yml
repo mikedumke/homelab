@@ -1,0 +1,7 @@
+- name: Get the latest code from GitHub
+  ansible.builtin.git:
+    repo: "{{ app_repo_url }}"
+    dest: "{{ app_dir }}"
+    version: main
+  become_user: mike
+  register: repo

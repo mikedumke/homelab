@@ -28,7 +28,7 @@ The package starts the service, but it can't read anything until PostgreSQL has 
 - `Error loading config ... postgres_exporter.yml` is harmless, because that file is optional. `Failed to create PostgresCollector ... empty dsn` was the real problem.
 
 ## Prometheus + Grafana stack (pi-app)
-`docker/monitoring/compose.yml`:
+`infra/monitoring/compose.yml`:
 ```yaml
 services:
   prometheus:
@@ -53,7 +53,7 @@ volumes:
   prom-data:
   grafana-data:
 ```
-`docker/monitoring/prometheus.yml`:
+`infra/monitoring/prometheus.yml`:
 ```yaml
 global:
   scrape_interval: 15s
@@ -112,7 +112,7 @@ New roles, so a rebuild brings monitoring back:
 |---|---|---|
 | `node_exporter` | pis | apt install, service enabled, ufw 9100 from pi-app only |
 | `postgres_exporter` | db | apt install, creates the `prometheus` role if missing, writes `/etc/default/...` (whole file, so no stray empty DSN), restart handler, ufw 9187 |
-| `monitoring` | app | copies `docker/monitoring/` to `/opt/monitoring`, `community.docker.docker_compose_v2` |
+| `monitoring` | app | copies `infra/monitoring/` to `/opt/monitoring`, `community.docker.docker_compose_v2` |
 
 - `prometheus_server_ip: 192.168.68.66` lives in `group_vars/pis/vars.yml`, so it's typed once.
 - The "create role" step is made safe to re-run: a `psql -tAc "SELECT 1 FROM pg_roles ..."` check (`changed_when: false`), then `CREATE ROLE` only `when` it returned nothing.
