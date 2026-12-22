@@ -60,7 +60,7 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 - **Database:** PostgreSQL 16, least-privilege app role, nightly `pg_dump` backups copied off-host
 - **App:** Python 3, FastAPI, psycopg, Docker + Compose, Nginx reverse proxy
 - **Monitoring:** Prometheus, Grafana (dashboards + alerts), node exporter, postgres exporter with a read-only `pg_monitor` role
-- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `app`), Vault for secrets, tested against VMs before the Pis
+- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `homelab_repo`, `steam_tracker`, `backups`), Vault for secrets, tested against VMs before the Pis
 
 ## What it does
 
@@ -85,12 +85,28 @@ Steam only reports total minutes per game. The schema stores one snapshot per ga
 ## Repository layout
 
 ```
+apps/      one folder per app, with everything it needs to build and run
+  steam-tracker/   compose.yaml, compose.dev.yaml, Dockerfile, schema.sql, src/ (API + collector)
+infra/     lab-wide services (monitoring: Prometheus + Grafana)
 ansible/   inventory, site.yml, roles/, group_vars/ (secrets encrypted with Vault)
-app/       FastAPI app, Steam collector, Dockerfile
-docker/    Compose stacks (whoami, app, monitoring)
 scripts/   backup script
 docs/      step-by-step notes for each phase, images/ for screenshots
 ```
+
+Each app's secrets live in a git-ignored `.env` next to its compose file, with a committed `.env.example` showing the settings. On pi-app, Ansible writes the `.env` from Vault. See [Phase 9](docs/09-directory-restructure.md) for why the repo is laid out this way.
+
+## Run it locally
+
+Changes are tested on the laptop before they reach the Pis, against a throwaway PostgreSQL built from `schema.sql`:
+
+```bash
+cd apps/steam-tracker
+docker compose -f compose.yaml -f compose.dev.yaml up --build
+docker compose -f compose.yaml -f compose.dev.yaml run --rm api python collector.py
+curl localhost:8000/games
+```
+
+`compose.dev.yaml` is only used on the laptop. pi-app reads `compose.yaml` alone.
 
 ## Rebuild from scratch
 
@@ -115,6 +131,7 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 | [6](docs/06-python-app.md) | Python API behind Nginx |
 | [7](docs/07-ansible-work.md) | Ansible roles and Vault |
 | [8](docs/08-monitoring.md) | Monitoring with Prometheus and Grafana, alerts |
+| [9](docs/09-directory-restructure.md) | Repo restructure: one folder per app, local dev testing |
 
 ## Problems I hit and solved
 
@@ -127,11 +144,14 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 - **apt couldn't install `acl` because of a version mismatch.** pi-db's apt sources were missing `noble-updates`, so it had been missing bug-fix updates all along. I fixed the sources and upgraded.
 - **Ansible `become_user: postgres` failed with an odd `chmod` error.** It needs the `acl` package, which is now part of the common role.
 - **Hand-set permissions had drifted.** When the new `app` role ran, it showed that `.env` (database password and Steam key) was readable by every account on the Pi (`0664`), and that the backup folder was world-readable (`0755`). The role now enforces `0600` and `0750` on every run, so a manual change can't quietly loosen them again.
+- **A leftover task would have stopped rebuilds.** While splitting the `app` role into `homelab_repo`, `steam_tracker` and `backups`, a second copy of the git task stayed in `steam_tracker`. It would have re-registered `repo` as unchanged, so new code would be pulled but never built. Removed it, and checked the task list with `--list-tasks`.
 - **Two roles were empty.** Running the roles against the live servers showed that `docker` and `nginx` had never been filled in. Both are written now.
 
 ## Next steps
 
 - [x] Phase 8: Prometheus + Grafana with node and PostgreSQL exporters, alerts
+- [x] Phase 9: one folder per app, local dev database, Ansible roles split up
+- [ ] Discord reaction bot as the second app (`apps/reaction-bot/`, `reaction_bot` role)
 - [ ] Restrict the admin database role to a single IP
 - [ ] Automate the database, roles and grants with `community.postgresql`
 - [ ] HTTPS on Nginx

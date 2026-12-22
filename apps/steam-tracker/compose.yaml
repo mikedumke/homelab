@@ -1,3 +1,4 @@
+name: steam-tracker
 services:
   api:
     build: .
