@@ -8,4 +8,4 @@
 
 - hosts: app          # pi-app only
   become: true
-  roles: [docker, nginx, monitoring, homelab_repo, steam_tracker, backups]
+  roles: [docker, nginx, monitoring, homelab_repo, steam_tracker, ride_or_play, backups]

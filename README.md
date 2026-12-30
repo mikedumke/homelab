@@ -2,6 +2,8 @@
 
 A two-node home server lab built on Raspberry Pi 5s booting from recycled SATA SSDs. It runs a real project, a **Steam playtime tracker**. Each night it pulls my game stats from the Steam Web API, stores them in PostgreSQL, and serves them through a containerized Python API behind Nginx. Prometheus and Grafana watch both Pis, and everything is configured with Ansible.
 
+A second, smaller app, **Ride or Play**, checks the Tahoe snow forecast and posts to Discord: go snowboarding, or play a game I've barely touched. It gets the games from the Steam tracker's API. It runs on the laptop so far, and deploying it to pi-app is next.
+
 I built it to get hands-on with Linux server administration, databases, containers and infrastructure as code. Every step is documented in [`docs/`](docs/).
 
 ## Architecture
@@ -44,7 +46,27 @@ Alert rules fire when an SSD passes 80% full or a Pi passes 75 °C.
 
 ## Hardware
 
-| | pi-db | pi-app |
+| | pi-db | pi-app |- name: Write the app's .env from Vault
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/apps/ride-or-play/.env"
+    owner: mike
+    mode: "0600"
+  when: not ansible_check_mode
+
+- name: Build the image
+  ansible.builtin.command:
+    cmd: docker compose build
+    chdir: "{{ app_dir }}/apps/ride-or-play"
+  changed_when: false
+
+- name: Morning message at 6:30 AM
+  ansible.builtin.cron:
+    name: ride-or-play
+    user: mike
+    minute: "30"
+    hour: "6"
+    job: "cd {{ app_dir }}/apps/ride-or-play && docker compose run --rm app >> /home/mike/ride-or-play.log 2>&1"
 |---|---|---|
 | Board | Raspberry Pi 5, 8 GB | Raspberry Pi 5, 8 GB |
 | Storage | Samsung 1 TB SATA SSD over USB 3 | Crucial MX100 256 GB SATA SSD over USB 3 |
@@ -59,6 +81,7 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 - **Security:** SSH keys only, ufw firewall limited to the LAN, secrets kept out of Git (`.env`, Ansible Vault)
 - **Database:** PostgreSQL 16, least-privilege app role, nightly `pg_dump` backups copied off-host
 - **App:** Python 3, FastAPI, psycopg, Docker + Compose, Nginx reverse proxy
+- **Scripting:** Ride or Play uses only Python's standard library, with the Open-Meteo API and a Discord webhook
 - **Monitoring:** Prometheus, Grafana (dashboards + alerts), node exporter, postgres exporter with a read-only `pg_monitor` role
 - **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `homelab_repo`, `steam_tracker`, `backups`), Vault for secrets, tested against VMs before the Pis
 
@@ -87,6 +110,7 @@ Steam only reports total minutes per game. The schema stores one snapshot per ga
 ```
 apps/      one folder per app, with everything it needs to build and run
   steam-tracker/   compose.yaml, compose.dev.yaml, Dockerfile, schema.sql, src/ (API + collector)
+  ride-or-play/    compose.yaml, Dockerfile, src/ (snow forecast + game picker, posts to Discord)
 infra/     lab-wide services (monitoring: Prometheus + Grafana)
 ansible/   inventory, site.yml, roles/, group_vars/ (secrets encrypted with Vault)
 scripts/   backup script
@@ -107,6 +131,14 @@ curl localhost:8000/games
 ```
 
 `compose.dev.yaml` is only used on the laptop. pi-app reads `compose.yaml` alone.
+
+Ride or Play needs no database, only a `.env` with a Discord webhook URL and the address of the Steam tracker's `/games`. This posts a real message:
+
+```bash
+cd apps/ride-or-play
+docker compose build
+docker compose run --rm app
+```
 
 ## Rebuild from scratch
 
@@ -132,6 +164,7 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 | [7](docs/07-ansible-work.md) | Ansible roles and Vault |
 | [8](docs/08-monitoring.md) | Monitoring with Prometheus and Grafana, alerts |
 | [9](docs/09-directory-restructure.md) | Repo restructure: one folder per app, local dev testing |
+| [10](docs/10-ride-or-play.md) | Ride or Play: first Python project, snow forecast and game picker to Discord |
 
 ## Problems I hit and solved
 
@@ -146,12 +179,15 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 - **Hand-set permissions had drifted.** When the new `app` role ran, it showed that `.env` (database password and Steam key) was readable by every account on the Pi (`0664`), and that the backup folder was world-readable (`0755`). The role now enforces `0600` and `0750` on every run, so a manual change can't quietly loosen them again.
 - **A leftover task would have stopped rebuilds.** While splitting the `app` role into `homelab_repo`, `steam_tracker` and `backups`, a second copy of the git task stayed in `steam_tracker`. It would have re-registered `repo` as unchanged, so new code would be pulled but never built. Removed it, and checked the task list with `--list-tasks`.
 - **Two roles were empty.** Running the roles against the live servers showed that `docker` and `nginx` had never been filled in. Both are written now.
+- **Discord post failed with `unknown url type`.** The script had been given the placeholder from `.env`, not the real webhook URL. I put in the real one and loaded the file again, because a terminal keeps the old value until you do.
 
 ## Next steps
 
 - [x] Phase 8: Prometheus + Grafana with node and PostgreSQL exporters, alerts
 - [x] Phase 9: one folder per app, local dev database, Ansible roles split up
-- [ ] Discord reaction bot as the second app (`apps/reaction-bot/`, `reaction_bot` role)
+- [x] Phase 10: Ride or Play, built and tested on the laptop
+- [ ] Deploy Ride or Play to pi-app, posting daily at 6:30 AM (`ride_or_play` role)
+- [ ] Discord reaction bot as the third app (`apps/reaction-bot/`, `reaction_bot` role)
 - [ ] Restrict the admin database role to a single IP
 - [ ] Automate the database, roles and grants with `community.postgresql`
 - [ ] HTTPS on Nginx
