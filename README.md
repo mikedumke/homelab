@@ -46,27 +46,7 @@ Alert rules fire when an SSD passes 80% full or a Pi passes 75 °C.
 
 ## Hardware
 
-| | pi-db | pi-app |- name: Write the app's .env from Vault
-  ansible.builtin.template:
-    src: env.j2
-    dest: "{{ app_dir }}/apps/ride-or-play/.env"
-    owner: mike
-    mode: "0600"
-  when: not ansible_check_mode
-
-- name: Build the image
-  ansible.builtin.command:
-    cmd: docker compose build
-    chdir: "{{ app_dir }}/apps/ride-or-play"
-  changed_when: false
-
-- name: Morning message at 6:30 AM
-  ansible.builtin.cron:
-    name: ride-or-play
-    user: mike
-    minute: "30"
-    hour: "6"
-    job: "cd {{ app_dir }}/apps/ride-or-play && docker compose run --rm app >> /home/mike/ride-or-play.log 2>&1"
+| | pi-db | pi-app |
 |---|---|---|
 | Board | Raspberry Pi 5, 8 GB | Raspberry Pi 5, 8 GB |
 | Storage | Samsung 1 TB SATA SSD over USB 3 | Crucial MX100 256 GB SATA SSD over USB 3 |
