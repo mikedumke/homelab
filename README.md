@@ -2,7 +2,7 @@
 
 A two-node home server lab built on Raspberry Pi 5s booting from recycled SATA SSDs. It runs a real project, a **Steam playtime tracker**. Each night it pulls my game stats from the Steam Web API, stores them in PostgreSQL, and serves them through a containerized Python API behind Nginx. Prometheus and Grafana watch both Pis, and everything is configured with Ansible.
 
-A second, smaller app, **Ride or Play**, checks the Tahoe snow forecast and posts to Discord: go snowboarding, or play a game I've barely touched. It gets the games from the Steam tracker's API. It runs on the laptop so far, and deploying it to pi-app is next.
+A second, smaller app, **Ride or Play**, checks the Tahoe snow forecast and posts to Discord: go snowboarding, or play a game I've barely touched. It gets the games from the Steam tracker's API. It runs every morning on pi-app.
 
 I built it to get hands-on with Linux server administration, databases, containers and infrastructure as code. Every step is documented in [`docs/`](docs/).
 
@@ -12,10 +12,13 @@ I built it to get hands-on with Linux server administration, databases, containe
 flowchart LR
     Laptop["Pop!_OS laptop<br/>(Ansible controller, dev)"]
     Steam["Steam Web API"]
+    Meteo["Open-Meteo API"]
+    Discord["Discord webhook"]
     subgraph LAN["Home network"]
         subgraph app["pi-app"]
             Nginx["Nginx :80"] --> API["FastAPI container<br/>127.0.0.1:8000"]
             Collector["collector.py<br/>(nightly cron)"]
+            Ride["ride_or_play.py<br/>(morning cron)"] -- reads games --> API
             Prom["Prometheus"] --> Graf["Grafana<br/>/grafana/"]
             Nginx --> Graf
         end
@@ -29,6 +32,8 @@ flowchart LR
     Laptop -- SSH / Ansible --> db
     Collector -- HTTPS --> Steam
     Collector -- writes --> PG
+    Ride -- snow forecast --> Meteo
+    Ride -- posts --> Discord
     API -- reads --> PG
     Backup -. rsync copy .-> app
     Prom -- scrapes --> Exp
@@ -63,7 +68,7 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 - **App:** Python 3, FastAPI, psycopg, Docker + Compose, Nginx reverse proxy
 - **Scripting:** Ride or Play uses only Python's standard library, with the Open-Meteo API and a Discord webhook
 - **Monitoring:** Prometheus, Grafana (dashboards + alerts), node exporter, postgres exporter with a read-only `pg_monitor` role
-- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `homelab_repo`, `steam_tracker`, `backups`), Vault for secrets, tested against VMs before the Pis
+- **Automation:** Ansible roles (`common`, `postgres`, `docker`, `nginx`, `node_exporter`, `postgres_exporter`, `monitoring`, `homelab_repo`, `steam_tracker`, `ride_or_play`, `backups`), Vault for secrets, tested against VMs before the Pis
 
 ## What it does
 
@@ -75,13 +80,14 @@ Both SSDs came from an old desktop. I checked them with SMART before reusing the
 | `/docs` | Interactive API docs (FastAPI) |
 | `/grafana/` | Monitoring dashboards (home network only) |
 
-**Nightly schedule:**
+**Daily schedule:**
 
 | Time | Where | Job |
 |---|---|---|
 | 2:00 AM | pi-db | `pg_dump` backup, keeps 14 days |
 | 3:30 AM | pi-app | Steam collector saves today's snapshot |
 | 4:00 AM | pi-app | `rsync` pulls the backups from pi-db, keeps 30 days |
+| 6:30 AM | pi-app | Ride or Play posts the snow forecast or a game pick to Discord |
 
 Steam only reports total minutes per game. The schema stores one snapshot per game per day, and a SQL view (`daily_playtime`, using `LAG()`) turns those into minutes played per day.
 
@@ -165,8 +171,7 @@ The roles are idempotent: a second run reports `changed=0`. I test changes again
 
 - [x] Phase 8: Prometheus + Grafana with node and PostgreSQL exporters, alerts
 - [x] Phase 9: one folder per app, local dev database, Ansible roles split up
-- [x] Phase 10: Ride or Play, built and tested on the laptop
-- [ ] Deploy Ride or Play to pi-app, posting daily at 6:30 AM (`ride_or_play` role)
+- [x] Phase 10: Ride or Play, posting to Discord every morning from pi-app
 - [ ] Discord reaction bot as the third app (`apps/reaction-bot/`, `reaction_bot` role)
 - [ ] Restrict the admin database role to a single IP
 - [ ] Automate the database, roles and grants with `community.postgresql`

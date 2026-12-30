@@ -57,7 +57,8 @@ Both post to Discord for real. `Discord answered 204` means it was accepted.
 - **`ValueError: unknown url type: 'paste-your-url-here'`** when posting to Discord. The Python was fine. The script had been given the placeholder text instead of the real webhook URL. Fix: put the real URL in `.env`, then load the file again, because the terminal keeps the old value until you do. The last line of a traceback is the one to read first.
 - **"Not defined" error in a `for` loop.** `zip` hands back two values each time, but my loop only named one (`for inches in zip(...)`), so `day` never existed. Fix: `for day, inches in zip(...)`.
 - **`{total:d}` gave an error.** `d` only accepts whole numbers, and `total` is a decimal. Use `{total:.0f}` to round, or `{int(total):d}` to drop the decimals.
-- **Only the first mountain counted** (found while writing this up). In `build_message`, the final `if` and `return` are indented inside the `for` loop. `return` ends the function, so it stops after Palisades and never checks the other three. Nothing crashes, so it's easy to miss. Fix: move those lines back 4 spaces so they run after the loop.
+- **Only the first mountain counted** (found while writing this up). In `build_message`, the final `if` and `return` lines were indented inside the `for` loop. `return` ends the function, so it stopped after Palisades and never checked the other three. Nothing crashed, so it was easy to miss. Fix: moved those lines back 4 spaces so they run after the loop.
+- **The Ansible dry run failed with `Unable to change directory before execution`.** `--check` doesn't really pull the repo, so `apps/ride-or-play` wasn't on pi-app yet when the build task tried to enter it. The real run pulls first, so it worked.
 
 ## Q&A from this phase
 
@@ -85,12 +86,11 @@ Both post to Discord for real. `Discord answered 204` means it was accepted.
 - **Does `GAMES_URL` belong in Vault?** No, it isn't secret. Only the webhook URL does. `GAMES_URL` goes straight into `env.j2`.
 - **Why `127.0.0.1:8000` on pi-app but `192.168.68.66` on the laptop?** `127.0.0.1` means "this same machine", and the Steam tracker's API runs on pi-app. It only works from a container because of `network_mode: host`.
 
+## Deployed to pi-app
+- Fixed the loop, filled in `env.j2`, and added `ride_or_play` to the `app` play in `site.yml`.
+- Merged `feature/ride-or-play` into `main` on GitHub, pulled it on the laptop, then ran `ansible-playbook site.yml --limit app`.
+- Tested with `docker compose run --rm app` on pi-app. Cron now runs the same command at 6:30 AM every day.
+- To check on it: `ssh pi-app 'cat ~/ride-or-play.log'`
+
 ## Still to do
-- [x] Fix the indentation in `build_message` (see Problems) and rebuild
-- [x] Fill in `ansible/roles/ride_or_play/templates/env.j2`. It's empty, so pi-app would get no webhook URL and post nothing
-- [x] Add `ride_or_play` to the `app` play in `ansible/site.yml`, after `steam_tracker`
-- [ ] Commit, merge `feature/ride-or-play` into `main` and push
-- [ ] Deploy: `ansible-playbook site.yml --check --diff --limit app`, then without `--check --diff`
-- [ ] Test on pi-app: `docker compose run --rm app` from `~/homelab/apps/ride-or-play`
-- [ ] Check the Pi's time zone with `timedatectl`, since cron's 6:30 AM uses it
-- [ ] Add the 6:30 AM job to the README's schedule once it's live
+- [ ] Add `when: not ansible_check_mode` to the "Build the image" task, so a dry run works on a freshly rebuilt Pi (see Problems)
