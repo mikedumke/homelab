@@ -1,0 +1,6 @@
+name: ride-or-play
+services:
+  app:
+    build: .
+    env_file: .env
+    network_mode: host
