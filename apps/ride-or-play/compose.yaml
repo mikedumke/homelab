@@ -4,3 +4,9 @@ services:
     build: .
     env_file: .env
     network_mode: host
+  bot:
+    build: .
+    env_file: .env
+    network_mode: host
+    command: ["python", "ride_or_play_bot.py"]
+    restart: unless-stopped

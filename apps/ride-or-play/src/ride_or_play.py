@@ -65,10 +65,12 @@ def post_to_discord(message):
     with urllib.request.urlopen(request, timeout=30) as resp:
         print(f"Discord answered {resp.status}")
 
-message = build_message()
-print(message)
+if __name__ == "__main__":
+    message = build_message()
 
-if WEBHOOK_URL:
-    post_to_discord(message)
-else:
-    print("No DISCORD_WEBHOOK_URL set, so nothing was posted.")
+    print(message)
+
+    if WEBHOOK_URL:
+        post_to_discord(message)
+    else:
+        print("No DISCORD_WEBHOOK_URL set, so nothing was posted.")
