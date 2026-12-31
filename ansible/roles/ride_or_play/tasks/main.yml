@@ -19,3 +19,10 @@
     minute: "30"
     hour: "6"
     job: "cd {{ app_dir }}/apps/ride-or-play && docker compose run --rm app >> /home/mike/ride-or-play.log 2>&1"
+
+- name: Build and start the ride or play bot
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}/apps/ride-or-play"
+    services: [bot]
+    state: present
+  when: not ansible_check_mode
